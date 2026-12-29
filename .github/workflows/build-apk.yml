@@ -47,7 +47,44 @@ jobs:
             exit 1
           fi
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+              - name: Fix Java and Kotlin JVM targets
+          run: |
+            python - <<'PY'
+            import os, re
 
+            path = os.path.join(
+                os.environ["PROJECT_DIR"],
+                "app",
+                "build.gradle.kts"
+            )
+
+            with open(path, encoding="utf-8") as f:
+                content = f.read()
+
+            patch = '''
+                compileOptions {
+                    sourceCompatibility = JavaVersion.VERSION_17
+                    targetCompatibility = JavaVersion.VERSION_17
+                }
+
+                kotlinOptions {
+                    jvmTarget = "17"
+                }
+            '''
+
+            if "sourceCompatibility = JavaVersion.VERSION_17" not in content:
+                content = re.sub(
+                    r'(android\\s*\\{)',
+                    r'\\1\\n' + patch,
+                    content,
+                    count=1
+                )
+
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+
+            print("Java and Kotlin targets set to 17")
+            PY
       - name: Install Gradle
         run: |
           curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
