@@ -24,13 +24,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Accept Android SDK licenses
-        run: |
-          yes | sdkmanager --licenses
-
-      - name: Install Android SDK components
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Extract CocoCare project
         run: |
@@ -43,20 +43,20 @@ jobs:
           unzip -q "$ZIP" -d buildsrc
           SETTINGS=$(find buildsrc -name settings.gradle.kts -print -quit)
           if [ -z "$SETTINGS" ]; then
-            echo "Gradle project not found in ZIP"
+            echo "Gradle project not found"
             exit 1
           fi
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Install Gradle
+        run: |
+          curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
 
       - name: Build CocoCare APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug
+          /tmp/gradle-8.9/bin/gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -64,4 +64,3 @@ jobs:
           name: CocoCare-Android-APK
           path: buildsrc/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
