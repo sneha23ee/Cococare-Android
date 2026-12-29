@@ -4,7 +4,11 @@ name: Build CocoCare Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -14,43 +18,50 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses
 
-      - name: Extract Android project
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Extract CocoCare project
         run: |
           mkdir -p buildsrc
-          ZIP=$(find . -maxdepth 1 -name '*.zip' | head -n 1)
+          ZIP=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
           if [ -z "$ZIP" ]; then
-            echo "Android project ZIP not found"
+            echo "Project ZIP not found"
             exit 1
           fi
           unzip -q "$ZIP" -d buildsrc
-          PROJECT_DIR=$(dirname "$(find buildsrc -name settings.gradle.kts -print -quit)")
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Gradle project not found"
+          SETTINGS=$(find buildsrc -name settings.gradle.kts -print -quit)
+          if [ -z "$SETTINGS" ]; then
+            echo "Gradle project not found in ZIP"
             exit 1
           fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build CocoCare APK
         run: |
-          curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
-          unzip -q /tmp/gradle.zip -d /tmp
           cd "$PROJECT_DIR"
-          /tmp/gradle-8.9/bin/gradle wrapper --gradle-version 8.9
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CocoCare-APK
+          name: CocoCare-Android-APK
           path: buildsrc/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
