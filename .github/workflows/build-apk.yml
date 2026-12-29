@@ -33,64 +33,85 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Extract CocoCare project
+        shell: bash
         run: |
           mkdir -p buildsrc
+
           ZIP=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
+
           if [ -z "$ZIP" ]; then
-            echo "Project ZIP not found"
+            echo "ERROR: Project ZIP not found"
             exit 1
           fi
+
+          echo "Extracting $ZIP"
           unzip -q "$ZIP" -d buildsrc
+
           SETTINGS=$(find buildsrc -name settings.gradle.kts -print -quit)
+
           if [ -z "$SETTINGS" ]; then
-            echo "Gradle project not found"
+            echo "ERROR: settings.gradle.kts not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
-              - name: Fix Java and Kotlin JVM targets
-          run: |
-            python - <<'PY'
-            import os, re
 
-            path = os.path.join(
-                os.environ["PROJECT_DIR"],
-                "app",
-                "build.gradle.kts"
-            )
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-            with open(path, encoding="utf-8") as f:
-                content = f.read()
+          echo "Project directory: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
 
-            patch = '''
-                compileOptions {
-                    sourceCompatibility = JavaVersion.VERSION_17
-                    targetCompatibility = JavaVersion.VERSION_17
-                }
-
-                kotlinOptions {
-                    jvmTarget = "17"
-                }
-            '''
-
-            if "sourceCompatibility = JavaVersion.VERSION_17" not in content:
-                content = re.sub(
-                    r'(android\\s*\\{)',
-                    r'\\1\\n' + patch,
-                    content,
-                    count=1
-                )
-
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(content)
-
-            print("Java and Kotlin targets set to 17")
-            PY
-      - name: Install Gradle
+      - name: Fix Java and Kotlin JVM targets
+        shell: bash
         run: |
-          curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          project = Path(os.environ["PROJECT_DIR"])
+          gradle_file = project / "app" / "build.gradle.kts"
+
+          if not gradle_file.exists():
+              raise SystemExit(f"ERROR: {gradle_file} not found")
+
+          content = gradle_file.read_text(encoding="utf-8")
+
+          if "sourceCompatibility = JavaVersion.VERSION_17" not in content:
+              match = re.search(r'android\s*\{', content)
+
+              if not match:
+                  raise SystemExit("ERROR: android block not found")
+
+              patch = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+              """
+
+              content = (
+                  content[:match.end()]
+                  + "\n"
+                  + patch
+                  + content[match.end():]
+              )
+
+          gradle_file.write_text(content, encoding="utf-8")
+          print("Java and Kotlin JVM targets configured for Java 17")
+          PY
+
+      - name: Install Gradle
+        shell: bash
+        run: |
+          curl -fL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /tmp
 
       - name: Build CocoCare APK
+        shell: bash
         run: |
           cd "$PROJECT_DIR"
           /tmp/gradle-8.9/bin/gradle assembleDebug --no-daemon
